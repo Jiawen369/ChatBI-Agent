@@ -1,0 +1,165 @@
+[
+  {
+    "table_name": "dim_users",
+    "business_name": "用户维度表",
+    "description": "存储平台全量注册用户的基础画像属性，包括注册日期、获客渠道、城市等级、所属大区、VIP会员等级和年龄段。分析渠道质量、地区分布、新老客、会员分层时必须关联此表。",
+    "primary_key": "user_id",
+    "foreign_keys": [],
+    "columns": [
+      {"name": "user_id", "type": "INT", "desc": "用户唯一ID（主键）"},
+      {"name": "register_date", "type": "DATE", "desc": "用户注册日期，格式 YYYY-MM-DD"},
+      {"name": "channel", "type": "VARCHAR", "desc": "获客渠道，枚举值：Douyin, Xiaohongshu, AppStore, Organic, WeChat_Ads"},
+      {"name": "city_tier", "type": "VARCHAR", "desc": "城市等级，枚举值：Tier1, Tier2, Tier3, Tier4+"},
+      {"name": "region", "type": "VARCHAR", "desc": "所属大区，枚举值：华东, 华南, 华北, 西南, 华中"},
+      {"name": "vip_level", "type": "VARCHAR", "desc": "会员等级，枚举值：Normal, Silver, Gold, Platinum"},
+      {"name": "age_group", "type": "VARCHAR", "desc": "年龄段，枚举值：18-24, 25-34, 35-44, 45+"}
+    ]
+  },
+  {
+    "table_name": "dim_products",
+    "business_name": "商品维度表",
+    "description": "存储SKU商品主数据，包括商品名称、一级类目、二级类目、品牌、进货成本价和标价。分析品类结构、品牌排行、商品毛利时需关联此表。",
+    "primary_key": "product_id",
+    "foreign_keys": [],
+    "columns": [
+      {"name": "product_id", "type": "INT", "desc": "商品唯一ID（主键）"},
+      {"name": "product_name", "type": "VARCHAR", "desc": "商品名称"},
+      {"name": "category_l1", "type": "VARCHAR", "desc": "一级类目，枚举值：数码家电, 美妆个护, 服饰鞋包, 食品生鲜, 家居生活"},
+      {"name": "category_l2", "type": "VARCHAR", "desc": "二级类目"},
+      {"name": "brand", "type": "VARCHAR", "desc": "品牌名称"},
+      {"name": "cost_price", "type": "DECIMAL(10,2)", "desc": "商品进货成本价（元）"},
+      {"name": "list_price", "type": "DECIMAL(10,2)", "desc": "商品标价（元）"}
+    ]
+  },
+  {
+    "table_name": "dim_campaigns",
+    "business_name": "营销活动维度表",
+    "description": "存储平台大促与营销活动元数据，包括活动名称、类型、起止时间及投放预算。计算活动ROI时必须关联此表，并注意防止多订单JOIN导致budget重复求和。",
+    "primary_key": "campaign_id",
+    "foreign_keys": [],
+    "columns": [
+      {"name": "campaign_id", "type": "INT", "desc": "营销活动唯一ID（主键）"},
+      {"name": "campaign_name", "type": "VARCHAR", "desc": "活动名称，如 618年中大促、双11狂欢节 等"},
+      {"name": "campaign_type", "type": "VARCHAR", "desc": "活动类型，枚举值：满减大促, 品类券, 新人专享, 会员日"},
+      {"name": "start_date", "type": "DATE", "desc": "活动开始日期"},
+      {"name": "end_date", "type": "DATE", "desc": "活动结束日期"},
+      {"name": "budget", "type": "DECIMAL(12,2)", "desc": "活动预算投入（元）"}
+    ]
+  },
+  {
+    "table_name": "fact_orders",
+    "business_name": "订单交易主事实表",
+    "description": "记录平台每一笔交易订单的核心流水，覆盖 2026-01-01 至 2026-11-30。核心指标如GMV、净营收、有效订单量、退款率、取消率、客单价、复购率、优惠补贴均基于此表。特别注意 order_status 口径区分！",
+    "primary_key": "order_id",
+    "foreign_keys": [
+      "fact_orders.user_id -> dim_users.user_id",
+      "fact_orders.campaign_id -> dim_campaigns.campaign_id"
+    ],
+    "columns": [
+      {"name": "order_id", "type": "INT", "desc": "订单唯一ID（主键）"},
+      {"name": "user_id", "type": "INT", "desc": "下单用户ID（外键关联 dim_users）"},
+      {"name": "campaign_id", "type": "INT", "desc": "参与的营销活动ID（可为NULL，外键关联 dim_campaigns）"},
+      {"name": "order_time", "type": "DATETIME", "desc": "下单精确时间"},
+      {"name": "order_date", "type": "DATE", "desc": "下单日期，格式 YYYY-MM-DD"},
+      {"name": "order_status", "type": "VARCHAR", "desc": "订单状态，枚举值：completed(已完成), paid(已支付), refunded(已退款), cancelled(未支付取消)"},
+      {"name": "gross_amount", "type": "DECIMAL(10,2)", "desc": "订单商品标价总额（优惠前）"},
+      {"name": "discount_amount", "type": "DECIMAL(10,2)", "desc": "优惠券及满减抵扣金额"},
+      {"name": "pay_amount", "type": "DECIMAL(10,2)", "desc": "用户实际支付金额（gross_amount - discount_amount）"},
+      {"name": "payment_method", "type": "VARCHAR", "desc": "支付方式，枚举值：Alipay, WeChatPay, CreditCard"}
+    ]
+  },
+  {
+    "table_name": "fact_order_items",
+    "business_name": "订单商品明细表",
+    "description": "记录每笔订单包含的具体商品SKU、购买数量、成交单价、单位进货成本及行小计金额。分析品类/品牌销售额、商品毛利与毛利率时必须关联此表与 fact_orders。",
+    "primary_key": "item_id",
+    "foreign_keys": [
+      "fact_order_items.order_id -> fact_orders.order_id",
+      "fact_order_items.product_id -> dim_products.product_id"
+    ],
+    "columns": [
+      {"name": "item_id", "type": "INT", "desc": "明细行ID（主键）"},
+      {"name": "order_id", "type": "INT", "desc": "所属订单ID（外键关联 fact_orders）"},
+      {"name": "product_id", "type": "INT", "desc": "商品ID（外键关联 dim_products）"},
+      {"name": "quantity", "type": "INT", "desc": "购买件数"},
+      {"name": "unit_price", "type": "DECIMAL(10,2)", "desc": "折后成交单价"},
+      {"name": "unit_cost", "type": "DECIMAL(10,2)", "desc": "单位进货成本"},
+      {"name": "line_amount", "type": "DECIMAL(10,2)", "desc": "该明细行成交总额（quantity * unit_price）"}
+    ]
+  },
+  {
+    "table_name": "fact_user_events",
+    "business_name": "用户行为漏斗埋点表",
+    "description": "记录用户在 iOS、Android 和小程序端的全链路行为日志，包括曝光(view)、点击(click)、加购(add_to_cart)、结算(checkout)、支付(pay)。用于计算 DAU/MAU、分端转化漏斗与流失环节分析。",
+    "primary_key": "event_id",
+    "foreign_keys": [
+      "fact_user_events.user_id -> dim_users.user_id",
+      "fact_user_events.product_id -> dim_products.product_id"
+    ],
+    "columns": [
+      {"name": "event_id", "type": "INT", "desc": "事件ID（主键）"},
+      {"name": "user_id", "type": "INT", "desc": "用户ID"},
+      {"name": "product_id", "type": "INT", "desc": "交互商品ID（可为NULL）"},
+      {"name": "session_id", "type": "VARCHAR", "desc": "访问会话ID"},
+      {"name": "event_time", "type": "DATETIME", "desc": "事件发生时间戳"},
+      {"name": "event_date", "type": "DATE", "desc": "事件发生日期"},
+      {"name": "event_type", "type": "VARCHAR", "desc": "行为类型，枚举值：view, click, add_to_cart, checkout, pay"},
+      {"name": "platform", "type": "VARCHAR", "desc": "客户端平台，枚举值：iOS, Android, MiniProgram"}
+    ]
+  },
+  {
+    "table_name": "ab_experiments",
+    "business_name": "A/B实验元信息表",
+    "description": "管理在线A/B实验的元数据配置，包括实验ID（EXP_2026_01至EXP_2026_04）、实验名称、负责团队、预期分流比例、核心观测指标、业务假设与状态。",
+    "primary_key": "exp_id",
+    "foreign_keys": [],
+    "columns": [
+      {"name": "exp_id", "type": "VARCHAR", "desc": "实验唯一编码（主键），如 EXP_2026_01, EXP_2026_02, EXP_2026_03, EXP_2026_04"},
+      {"name": "exp_name", "type": "VARCHAR", "desc": "实验名称"},
+      {"name": "owner_team", "type": "VARCHAR", "desc": "实验负责团队"},
+      {"name": "start_date", "type": "DATE", "desc": "实验开始日期"},
+      {"name": "end_date", "type": "DATE", "desc": "实验结束日期"},
+      {"name": "target_control_ratio", "type": "FLOAT", "desc": "预设对照组流量占比（如0.5）"},
+      {"name": "target_treatment_ratio", "type": "FLOAT", "desc": "预设实验组流量占比（如0.5）"},
+      {"name": "primary_metric", "type": "VARCHAR", "desc": "核心指标名称：gmv_per_user / conversion_flag / satisfaction_score / watch_duration_sec"},
+      {"name": "hypothesis", "type": "TEXT", "desc": "实验业务假设描述"},
+      {"name": "status", "type": "VARCHAR", "desc": "实验状态：completed / running / aborted"}
+    ]
+  },
+  {
+    "table_name": "ab_assignments",
+    "business_name": "A/B实验用户分流明细表",
+    "description": "记录每个实验实际命中的用户分流归属（control 对照组 / treatment 实验组）及设备系统，用于校验样本比例失衡（SRM）及排查端上崩溃分流异常。",
+    "primary_key": "assignment_id",
+    "foreign_keys": [
+      "ab_assignments.exp_id -> ab_experiments.exp_id",
+      "ab_assignments.user_id -> dim_users.user_id"
+    ],
+    "columns": [
+      {"name": "assignment_id", "type": "INT", "desc": "分流记录ID（主键）"},
+      {"name": "exp_id", "type": "VARCHAR", "desc": "实验ID"},
+      {"name": "user_id", "type": "INT", "desc": "入组用户ID"},
+      {"name": "group_name", "type": "VARCHAR", "desc": "实验分组，枚举值：control, treatment"},
+      {"name": "assigned_time", "type": "DATETIME", "desc": "首次命中分流时间"},
+      {"name": "device_os", "type": "VARCHAR", "desc": "设备操作系统：iOS, Android"}
+    ]
+  },
+  {
+    "table_name": "ab_user_metrics",
+    "business_name": "A/B实验用户级指标观测表",
+    "description": "记录参与A/B实验的每个用户在实验周期内的核心业务指标取值，用于执行正态性检验、方差齐性检验、假设检验（t检验/Welch/Mann-Whitney U）与效应量计算。",
+    "primary_key": "metric_record_id",
+    "foreign_keys": [
+      "ab_user_metrics.exp_id -> ab_experiments.exp_id",
+      "ab_user_metrics.user_id -> dim_users.user_id"
+    ],
+    "columns": [
+      {"name": "metric_record_id", "type": "INT", "desc": "记录ID（主键）"},
+      {"name": "exp_id", "type": "VARCHAR", "desc": "实验ID"},
+      {"name": "user_id", "type": "INT", "desc": "用户ID"},
+      {"name": "group_name", "type": "VARCHAR", "desc": "实验分组：control / treatment"},
+      {"name": "metric_name", "type": "VARCHAR", "desc": "指标名称"},
+      {"name": "metric_value", "type": "DOUBLE", "desc": "用户级指标数值"}
+    ]
+  }
+]

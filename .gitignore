@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# 环境变量与密钥（严禁提交到版本库）
+.env
+
+# 个人私密面试复习手册（仅本地保留，不上传至公开仓库）
+docs/interview_guide.md
+
+# 本地数据库与缓存索引文件
+*.db
+*.sqlite
+*.sqlite3
+data/local_vectors/
+eval/results/*.json
+
+# IDE
+.vscode/
+.idea/
+.DS_Store

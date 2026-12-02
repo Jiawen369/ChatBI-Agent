@@ -1,0 +1,238 @@
+[
+  {
+    "id": "Q01",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "统计2026年全年的GMV和净营收分别是多少？",
+    "golden_sql_sqlite": "SELECT ROUND(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN pay_amount ELSE 0 END), 2) AS gmv, ROUND(SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END), 2) AS net_revenue FROM fact_orders WHERE order_date >= '2026-01-01' AND order_date < '2027-01-01'",
+    "golden_sql_mysql": "SELECT ROUND(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN pay_amount ELSE 0 END), 2) AS gmv, ROUND(SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END), 2) AS net_revenue FROM fact_orders WHERE order_date >= '2026-01-01' AND order_date < '2027-01-01'",
+    "pitfall": "区分 GMV（含退款、去取消）与净营收（去退款、去取消）"
+  },
+  {
+    "id": "Q02",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "计算2026年全平台订单的整体退款率（按单量占比，百分比）",
+    "golden_sql_sqlite": "SELECT ROUND(SUM(CASE WHEN order_status = 'refunded' THEN 1 ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN 1 ELSE 0 END), 0), 2) AS refund_rate_pct FROM fact_orders",
+    "golden_sql_mysql": "SELECT ROUND(SUM(CASE WHEN order_status = 'refunded' THEN 1 ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN 1 ELSE 0 END), 0), 2) AS refund_rate_pct FROM fact_orders",
+    "pitfall": "退款率分母严禁包含未支付的 cancelled 订单"
+  },
+  {
+    "id": "Q03",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "统计2026年全平台的未支付取消率（百分比）",
+    "golden_sql_sqlite": "SELECT ROUND(SUM(CASE WHEN order_status = 'cancelled' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS cancel_rate_pct FROM fact_orders",
+    "golden_sql_mysql": "SELECT ROUND(SUM(CASE WHEN order_status = 'cancelled' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS cancel_rate_pct FROM fact_orders",
+    "pitfall": "取消率分母为全量创建订单"
+  },
+  {
+    "id": "Q04",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "计算2026年有效支付订单的整体客单价（笔单价）和整体折扣率（百分比）",
+    "golden_sql_sqlite": "SELECT ROUND(SUM(pay_amount) / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS aov, ROUND(SUM(discount_amount) * 100.0 / NULLIF(SUM(gross_amount), 0), 2) AS discount_rate_pct FROM fact_orders WHERE order_status IN ('paid','completed','refunded')",
+    "golden_sql_mysql": "SELECT ROUND(SUM(pay_amount) / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS aov, ROUND(SUM(discount_amount) * 100.0 / NULLIF(SUM(gross_amount), 0), 2) AS discount_rate_pct FROM fact_orders WHERE order_status IN ('paid','completed','refunded')",
+    "pitfall": "折扣率分母为标价总额 gross_amount，且需排除 cancelled"
+  },
+  {
+    "id": "Q05",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "按支付方式统计2026年各支付渠道的有效订单量和GMV，按GMV降序",
+    "golden_sql_sqlite": "SELECT payment_method, COUNT(DISTINCT order_id) AS valid_orders, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY payment_method ORDER BY gmv DESC",
+    "golden_sql_mysql": "SELECT payment_method, COUNT(DISTINCT order_id) AS valid_orders, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY payment_method ORDER BY gmv DESC",
+    "pitfall": "有效订单和 GMV 均需剔除 cancelled"
+  },
+  {
+    "id": "Q06",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "统计全平台用户从曝光到支付的全链路转化漏斗（各环节去重用户数UV）",
+    "golden_sql_sqlite": "SELECT event_type, COUNT(DISTINCT user_id) AS uv FROM fact_user_events GROUP BY event_type ORDER BY CASE event_type WHEN 'view' THEN 1 WHEN 'click' THEN 2 WHEN 'add_to_cart' THEN 3 WHEN 'checkout' THEN 4 WHEN 'pay' THEN 5 ELSE 6 END",
+    "golden_sql_mysql": "SELECT event_type, COUNT(DISTINCT user_id) AS uv FROM fact_user_events GROUP BY event_type ORDER BY FIELD(event_type, 'view','click','add_to_cart','checkout','pay')",
+    "pitfall": "必须按去重用户数 COUNT(DISTINCT user_id) 而非 COUNT(*)"
+  },
+  {
+    "id": "Q07",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "统计2026年各月的GMV并按月份升序排列",
+    "golden_sql_sqlite": "SELECT strftime('%Y-%m', order_date) AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY ym ORDER BY ym",
+    "golden_sql_mysql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY ym ORDER BY ym",
+    "pitfall": "方言日期截取函数适配 + GMV 状态过滤"
+  },
+  {
+    "id": "Q08",
+    "level": "L1_单表与口径",
+    "expected_route": "sql_analysis",
+    "question": "对比iOS、Android和MiniProgram三个端在行为日志中的曝光UV和支付UV",
+    "golden_sql_sqlite": "SELECT platform, COUNT(DISTINCT CASE WHEN event_type = 'view' THEN user_id END) AS view_uv, COUNT(DISTINCT CASE WHEN event_type = 'pay' THEN user_id END) AS pay_uv FROM fact_user_events GROUP BY platform ORDER BY pay_uv DESC",
+    "golden_sql_mysql": "SELECT platform, COUNT(DISTINCT CASE WHEN event_type = 'view' THEN user_id END) AS view_uv, COUNT(DISTINCT CASE WHEN event_type = 'pay' THEN user_id END) AS pay_uv FROM fact_user_events GROUP BY platform ORDER BY pay_uv DESC",
+    "pitfall": "条件去重计数"
+  },
+  {
+    "id": "Q09",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计各一级品类的净销售额、毛利和毛利率（百分比），按毛利降序排列",
+    "golden_sql_sqlite": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost), 2) AS gross_profit, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost) * 100.0 / NULLIF(SUM(oi.line_amount), 0), 2) AS gross_margin_pct FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid','completed') GROUP BY p.category_l1 ORDER BY gross_profit DESC",
+    "golden_sql_mysql": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost), 2) AS gross_profit, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost) * 100.0 / NULLIF(SUM(oi.line_amount), 0), 2) AS gross_margin_pct FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid','completed') GROUP BY p.category_l1 ORDER BY gross_profit DESC",
+    "pitfall": "三表 JOIN 且必须通过 fact_orders 过滤掉 cancelled 和 refunded"
+  },
+  {
+    "id": "Q10",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "计算各营销活动的净营收、活动预算和活动ROI，按ROI降序",
+    "golden_sql_sqlite": "WITH camp_orders AS (SELECT campaign_id, SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END) AS net_revenue FROM fact_orders WHERE campaign_id IS NOT NULL GROUP BY campaign_id) SELECT c.campaign_name, c.budget, ROUND(COALESCE(co.net_revenue, 0), 2) AS net_revenue, ROUND(COALESCE(co.net_revenue, 0) / NULLIF(c.budget, 0), 2) AS roi FROM dim_campaigns c LEFT JOIN camp_orders co ON c.campaign_id = co.campaign_id ORDER BY roi DESC",
+    "golden_sql_mysql": "WITH camp_orders AS (SELECT campaign_id, SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END) AS net_revenue FROM fact_orders WHERE campaign_id IS NOT NULL GROUP BY campaign_id) SELECT c.campaign_name, c.budget, ROUND(COALESCE(co.net_revenue, 0), 2) AS net_revenue, ROUND(COALESCE(co.net_revenue, 0) / NULLIF(c.budget, 0), 2) AS roi FROM dim_campaigns c LEFT JOIN camp_orders co ON c.campaign_id = co.campaign_id ORDER BY roi DESC",
+    "pitfall": "经典 JOIN 扇出陷阱：严禁直接 SUM(c.budget)，须先按 campaign_id 聚合或 MAX(c.budget)"
+  },
+  {
+    "id": "Q11",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计各获客渠道的注册用户数、付费转化率（百分比）和人均净营收LTV，按LTV降序",
+    "golden_sql_sqlite": "SELECT u.channel, COUNT(DISTINCT u.user_id) AS total_users, ROUND(COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) * 100.0 / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS pay_conv_pct, ROUND(SUM(CASE WHEN o.order_status IN ('paid','completed') THEN o.pay_amount ELSE 0 END) / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS ltv FROM dim_users u LEFT JOIN fact_orders o ON u.user_id = o.user_id GROUP BY u.channel ORDER BY ltv DESC",
+    "golden_sql_mysql": "SELECT u.channel, COUNT(DISTINCT u.user_id) AS total_users, ROUND(COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) * 100.0 / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS pay_conv_pct, ROUND(SUM(CASE WHEN o.order_status IN ('paid','completed') THEN o.pay_amount ELSE 0 END) / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS ltv FROM dim_users u LEFT JOIN fact_orders o ON u.user_id = o.user_id GROUP BY u.channel ORDER BY ltv DESC",
+    "pitfall": "必须以 dim_users 为左表 LEFT JOIN fact_orders，避免漏掉未下单用户"
+  },
+  {
+    "id": "Q12",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计各获客渠道的订单退款率（按单量百分比），找出退款率最高的渠道",
+    "golden_sql_sqlite": "SELECT u.channel, ROUND(SUM(CASE WHEN o.order_status = 'refunded' THEN 1 ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN o.order_status IN ('paid','completed','refunded') THEN 1 ELSE 0 END), 0), 2) AS refund_rate_pct FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id GROUP BY u.channel ORDER BY refund_rate_pct DESC",
+    "golden_sql_mysql": "SELECT u.channel, ROUND(SUM(CASE WHEN o.order_status = 'refunded' THEN 1 ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN o.order_status IN ('paid','completed','refunded') THEN 1 ELSE 0 END), 0), 2) AS refund_rate_pct FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id GROUP BY u.channel ORDER BY refund_rate_pct DESC",
+    "pitfall": "关联用户渠道表并排除 cancelled 作为退款率分母"
+  },
+  {
+    "id": "Q13",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "计算各地区的付费用户复购率（百分比），按复购率降序",
+    "golden_sql_sqlite": "WITH user_cnt AS (SELECT u.region, o.user_id, COUNT(DISTINCT o.order_id) AS cnt FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed','refunded') GROUP BY u.region, o.user_id) SELECT region, ROUND(SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(DISTINCT user_id), 0), 2) AS repeat_rate_pct FROM user_cnt GROUP BY region ORDER BY repeat_rate_pct DESC",
+    "golden_sql_mysql": "WITH user_cnt AS (SELECT u.region, o.user_id, COUNT(DISTINCT o.order_id) AS cnt FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed','refunded') GROUP BY u.region, o.user_id) SELECT region, ROUND(SUM(CASE WHEN cnt >= 2 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(DISTINCT user_id), 0), 2) AS repeat_rate_pct FROM user_cnt GROUP BY region ORDER BY repeat_rate_pct DESC",
+    "pitfall": "两层聚合：先算每用户有效单数，再算 >=2 次用户占比"
+  },
+  {
+    "id": "Q14",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计各VIP会员等级的净营收总额及其占全平台总净营收的百分比",
+    "golden_sql_sqlite": "WITH vip_rev AS (SELECT u.vip_level, SUM(o.pay_amount) AS net_revenue FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed') GROUP BY u.vip_level) SELECT vip_level, ROUND(net_revenue, 2) AS net_revenue, ROUND(net_revenue * 100.0 / SUM(net_revenue) OVER (), 2) AS rev_share_pct FROM vip_rev ORDER BY net_revenue DESC",
+    "golden_sql_mysql": "WITH vip_rev AS (SELECT u.vip_level, SUM(o.pay_amount) AS net_revenue FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed') GROUP BY u.vip_level) SELECT vip_level, ROUND(net_revenue, 2) AS net_revenue, ROUND(net_revenue * 100.0 / SUM(net_revenue) OVER (), 2) AS rev_share_pct FROM vip_rev ORDER BY net_revenue DESC",
+    "pitfall": "净营收过滤 + 窗口函数求总占比"
+  },
+  {
+    "id": "Q15",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "找出2026年净销售额排名前5的品牌及其净销售额",
+    "golden_sql_sqlite": "SELECT p.brand, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid','completed') GROUP BY p.brand ORDER BY net_sales DESC LIMIT 5",
+    "golden_sql_mysql": "SELECT p.brand, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid','completed') GROUP BY p.brand ORDER BY net_sales DESC LIMIT 5",
+    "pitfall": "三表 JOIN + 净销售口径过滤 + Top 5"
+  },
+  {
+    "id": "Q16",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计2026年各月GMV及月环比增长率(MoM百分比)",
+    "golden_sql_sqlite": "WITH m AS (SELECT strftime('%Y-%m', order_date) AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY ym) SELECT ym, gmv, ROUND((gmv - LAG(gmv) OVER (ORDER BY ym)) * 100.0 / NULLIF(LAG(gmv) OVER (ORDER BY ym), 0), 2) AS mom_pct FROM m ORDER BY ym",
+    "golden_sql_mysql": "WITH m AS (SELECT DATE_FORMAT(order_date, '%Y-%m') AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY ym) SELECT ym, gmv, ROUND((gmv - LAG(gmv) OVER (ORDER BY ym)) * 100.0 / NULLIF(LAG(gmv) OVER (ORDER BY ym), 0), 2) AS mom_pct FROM m ORDER BY ym",
+    "pitfall": "CTE + LAG 窗口函数计算环比"
+  },
+  {
+    "id": "Q17",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "列出平台上所有A/B实验的名称、核心指标以及对照组和实验组的实际入组人数",
+    "golden_sql_sqlite": "SELECT e.exp_id, e.exp_name, e.primary_metric, SUM(CASE WHEN a.group_name = 'control' THEN 1 ELSE 0 END) AS control_cnt, SUM(CASE WHEN a.group_name = 'treatment' THEN 1 ELSE 0 END) AS treatment_cnt FROM ab_experiments e LEFT JOIN ab_assignments a ON e.exp_id = a.exp_id GROUP BY e.exp_id, e.exp_name, e.primary_metric ORDER BY e.exp_id",
+    "golden_sql_mysql": "SELECT e.exp_id, e.exp_name, e.primary_metric, SUM(CASE WHEN a.group_name = 'control' THEN 1 ELSE 0 END) AS control_cnt, SUM(CASE WHEN a.group_name = 'treatment' THEN 1 ELSE 0 END) AS treatment_cnt FROM ab_experiments e LEFT JOIN ab_assignments a ON e.exp_id = a.exp_id GROUP BY e.exp_id, e.exp_name, e.primary_metric ORDER BY e.exp_id",
+    "pitfall": "查询实验列表应路由至 sql_analysis 而非单个实验诊断"
+  },
+  {
+    "id": "Q18",
+    "level": "L2_多表JOIN与陷阱",
+    "expected_route": "sql_analysis",
+    "question": "统计双11全球狂欢节期间，各一级品类的净销售额排名",
+    "golden_sql_sqlite": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id JOIN dim_campaigns c ON o.campaign_id = c.campaign_id WHERE c.campaign_name = '双11全球狂欢节' AND o.order_status IN ('paid','completed') GROUP BY p.category_l1 ORDER BY net_sales DESC",
+    "golden_sql_mysql": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id JOIN dim_campaigns c ON o.campaign_id = c.campaign_id WHERE c.campaign_name = '双11全球狂欢节' AND o.order_status IN ('paid','completed') GROUP BY p.category_l1 ORDER BY net_sales DESC",
+    "pitfall": "四表 JOIN 复杂业务分析"
+  },
+  {
+    "id": "Q19",
+    "level": "L3_多轮追问",
+    "expected_route": "sql_analysis",
+    "history": [
+      {
+        "user_query": "统计2026年各一级品类的净销售额",
+        "standalone_query": "统计2026年各一级品类的净销售额",
+        "sql": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid','completed') GROUP BY p.category_l1",
+        "answer_summary": "数码家电净销售额最高，其次为服饰鞋包、美妆个护..."
+      }
+    ],
+    "question": "只看华东区的用户，帮我重新算一下",
+    "golden_sql_sqlite": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed') AND u.region = '华东' GROUP BY p.category_l1 ORDER BY net_sales DESC",
+    "golden_sql_mysql": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed') AND u.region = '华东' GROUP BY p.category_l1 ORDER BY net_sales DESC",
+    "pitfall": "多轮指代消解 + 补齐 dim_users 地区过滤条件"
+  },
+  {
+    "id": "Q20",
+    "level": "L3_多轮追问",
+    "expected_route": "sql_analysis",
+    "history": [
+      {
+        "user_query": "统计2026年每个月的GMV",
+        "standalone_query": "统计2026年每个月的GMV",
+        "sql": "SELECT strftime('%Y-%m', order_date) AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') GROUP BY ym ORDER BY ym",
+        "answer_summary": "2026年6月和11月GMV显著冲高..."
+      }
+    ],
+    "question": "把退款订单也剔除掉，只看11月的数据",
+    "golden_sql_sqlite": "SELECT ROUND(SUM(pay_amount), 2) AS net_revenue FROM fact_orders WHERE order_status IN ('paid','completed') AND order_date >= '2026-11-01' AND order_date < '2026-12-01'",
+    "golden_sql_mysql": "SELECT ROUND(SUM(pay_amount), 2) AS net_revenue FROM fact_orders WHERE order_status IN ('paid','completed') AND order_date >= '2026-11-01' AND order_date < '2026-12-01'",
+    "pitfall": "多轮口径切换（GMV -> 净营收）+ 月份下钻"
+  },
+  {
+    "id": "Q21",
+    "level": "L4_AB统计诊断",
+    "expected_route": "ab_diagnostic",
+    "expected_exp_id": "EXP_2026_01",
+    "expected_srm": false,
+    "expected_significant": true,
+    "question": "首页智能推荐排序算法V2实验（EXP_2026_01）统计上显著吗？建议全量上线吗？",
+    "pitfall": "必须路由至确定性统计工具（Mann-Whitney U + Bootstrap）"
+  },
+  {
+    "id": "Q22",
+    "level": "L4_AB统计诊断",
+    "expected_route": "ab_diagnostic",
+    "expected_exp_id": "EXP_2026_02",
+    "expected_srm": true,
+    "expected_significant": null,
+    "question": "新客首单满减弹窗改版实验效果怎么样，可以直接推全吗？",
+    "pitfall": "实体消歧匹配 EXP_2026_02，触发 SRM 门禁熔断拦截并定位 Android 端异常"
+  },
+  {
+    "id": "Q23",
+    "level": "L4_AB统计诊断",
+    "expected_route": "ab_diagnostic",
+    "expected_exp_id": "EXP_2026_03",
+    "expected_srm": false,
+    "expected_significant": true,
+    "question": "帮我诊断一下 AI 智能客服主动挽留话术 V3 实验的统计结果",
+    "pitfall": "实体消歧匹配 EXP_2026_03，识别异方差自动路由 Welch's t 检验"
+  },
+  {
+    "id": "Q24",
+    "level": "L4_AB统计诊断",
+    "expected_route": "ab_diagnostic",
+    "expected_exp_id": "EXP_2026_04",
+    "expected_srm": false,
+    "expected_significant": false,
+    "question": "商品详情页评价折叠样式优化实验是否带来了显著的停留时长提升？",
+    "pitfall": "实体消歧匹配 EXP_2026_04，准确判定无统计显著差异、防止盲目上线"
+  }
+]

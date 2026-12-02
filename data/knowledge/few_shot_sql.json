@@ -1,0 +1,66 @@
+[
+  {
+    "id": "FS001",
+    "question": "统计2026年每个月的GMV、净营收和有效订单量",
+    "tables": ["fact_orders"],
+    "sql_mysql": "SELECT DATE_FORMAT(order_date, '%Y-%m') AS ym, ROUND(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN pay_amount ELSE 0 END), 2) AS gmv, ROUND(SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END), 2) AS net_revenue, COUNT(DISTINCT CASE WHEN order_status IN ('paid','completed','refunded') THEN order_id END) AS valid_orders FROM fact_orders WHERE order_date >= '2026-01-01' AND order_date < '2027-01-01' GROUP BY ym ORDER BY ym;",
+    "sql_sqlite": "SELECT strftime('%Y-%m', order_date) AS ym, ROUND(SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN pay_amount ELSE 0 END), 2) AS gmv, ROUND(SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END), 2) AS net_revenue, COUNT(DISTINCT CASE WHEN order_status IN ('paid','completed','refunded') THEN order_id END) AS valid_orders FROM fact_orders WHERE order_date >= '2026-01-01' AND order_date < '2027-01-01' GROUP BY ym ORDER BY ym;",
+    "explanation": "严格区分 GMV（含退款、剔除取消）与净营收（同时剔除取消与退款）。"
+  },
+  {
+    "id": "FS002",
+    "question": "各一级品类的净销售额、毛利和毛利率分别是多少？按毛利降序排列",
+    "tables": ["fact_orders", "fact_order_items", "dim_products"],
+    "sql_mysql": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost), 2) AS gross_profit, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost) * 100.0 / NULLIF(SUM(oi.line_amount), 0), 2) AS gross_margin_pct FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid', 'completed') GROUP BY p.category_l1 ORDER BY gross_profit DESC;",
+    "sql_sqlite": "SELECT p.category_l1, ROUND(SUM(oi.line_amount), 2) AS net_sales, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost), 2) AS gross_profit, ROUND(SUM(oi.line_amount - oi.quantity * oi.unit_cost) * 100.0 / NULLIF(SUM(oi.line_amount), 0), 2) AS gross_margin_pct FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id WHERE o.order_status IN ('paid', 'completed') GROUP BY p.category_l1 ORDER BY gross_profit DESC;",
+    "explanation": "毛利计算必须过滤 order_status IN ('paid', 'completed')。"
+  },
+  {
+    "id": "FS003",
+    "question": "分析各个获客渠道的注册用户数、付费转化率以及人均净营收(LTV)",
+    "tables": ["dim_users", "fact_orders"],
+    "sql_mysql": "SELECT u.channel, COUNT(DISTINCT u.user_id) AS total_users, COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) AS paid_users, ROUND(COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) * 100.0 / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS pay_conv_pct, ROUND(SUM(CASE WHEN o.order_status IN ('paid','completed') THEN o.pay_amount ELSE 0 END) / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS ltv FROM dim_users u LEFT JOIN fact_orders o ON u.user_id = o.user_id GROUP BY u.channel ORDER BY ltv DESC;",
+    "sql_sqlite": "SELECT u.channel, COUNT(DISTINCT u.user_id) AS total_users, COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) AS paid_users, ROUND(COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.user_id END) * 100.0 / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS pay_conv_pct, ROUND(SUM(CASE WHEN o.order_status IN ('paid','completed') THEN o.pay_amount ELSE 0 END) / NULLIF(COUNT(DISTINCT u.user_id), 0), 2) AS ltv FROM dim_users u LEFT JOIN fact_orders o ON u.user_id = o.user_id GROUP BY u.channel ORDER BY ltv DESC;",
+    "explanation": "使用 dim_users LEFT JOIN fact_orders 确保分母包含未下单用户。"
+  },
+  {
+    "id": "FS004",
+    "question": "计算各营销活动的净营收、总补贴金额和活动ROI",
+    "tables": ["dim_campaigns", "fact_orders"],
+    "sql_mysql": "WITH camp_orders AS (SELECT campaign_id, SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END) AS net_revenue, SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN discount_amount ELSE 0 END) AS total_discount, COUNT(DISTINCT CASE WHEN order_status IN ('paid','completed','refunded') THEN order_id END) AS valid_orders FROM fact_orders WHERE campaign_id IS NOT NULL GROUP BY campaign_id) SELECT c.campaign_id, c.campaign_name, c.campaign_type, c.budget, ROUND(COALESCE(co.net_revenue, 0), 2) AS net_revenue, ROUND(COALESCE(co.total_discount, 0), 2) AS total_discount, ROUND(COALESCE(co.net_revenue, 0) / NULLIF(c.budget, 0), 2) AS roi FROM dim_campaigns c LEFT JOIN camp_orders co ON c.campaign_id = co.campaign_id ORDER BY roi DESC;",
+    "sql_sqlite": "WITH camp_orders AS (SELECT campaign_id, SUM(CASE WHEN order_status IN ('paid','completed') THEN pay_amount ELSE 0 END) AS net_revenue, SUM(CASE WHEN order_status IN ('paid','completed','refunded') THEN discount_amount ELSE 0 END) AS total_discount, COUNT(DISTINCT CASE WHEN order_status IN ('paid','completed','refunded') THEN order_id END) AS valid_orders FROM fact_orders WHERE campaign_id IS NOT NULL GROUP BY campaign_id) SELECT c.campaign_id, c.campaign_name, c.campaign_type, c.budget, ROUND(COALESCE(co.net_revenue, 0), 2) AS net_revenue, ROUND(COALESCE(co.total_discount, 0), 2) AS total_discount, ROUND(COALESCE(co.net_revenue, 0) / NULLIF(c.budget, 0), 2) AS roi FROM dim_campaigns c LEFT JOIN camp_orders co ON c.campaign_id = co.campaign_id ORDER BY roi DESC;",
+    "explanation": "使用 CTE 先按 campaign_id 聚合订单，防止直接 JOIN 导致 budget 重复相加。"
+  },
+  {
+    "id": "FS005",
+    "question": "统计全平台用户从曝光到支付的全链路转化漏斗",
+    "tables": ["fact_user_events"],
+    "sql_mysql": "SELECT event_type, COUNT(DISTINCT user_id) AS uv FROM fact_user_events GROUP BY event_type ORDER BY FIELD(event_type, 'view', 'click', 'add_to_cart', 'checkout', 'pay');",
+    "sql_sqlite": "SELECT event_type, COUNT(DISTINCT user_id) AS uv FROM fact_user_events GROUP BY event_type ORDER BY CASE event_type WHEN 'view' THEN 1 WHEN 'click' THEN 2 WHEN 'add_to_cart' THEN 3 WHEN 'checkout' THEN 4 WHEN 'pay' THEN 5 ELSE 6 END;",
+    "explanation": "按标准漏斗阶段排序统计去重用户数 UV。"
+  },
+  {
+    "id": "FS006",
+    "question": "计算各地区的付费用户复购率和退款率",
+    "tables": ["dim_users", "fact_orders"],
+    "sql_mysql": "WITH user_stats AS (SELECT u.region, o.user_id, COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.order_id END) AS valid_cnt, SUM(CASE WHEN o.order_status = 'refunded' THEN 1 ELSE 0 END) AS refund_cnt FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed','refunded') GROUP BY u.region, o.user_id) SELECT region, COUNT(DISTINCT user_id) AS paid_users, ROUND(SUM(CASE WHEN valid_cnt >= 2 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(DISTINCT user_id), 0), 2) AS repeat_rate_pct, ROUND(SUM(refund_cnt) * 100.0 / NULLIF(SUM(valid_cnt), 0), 2) AS refund_rate_pct FROM user_stats GROUP BY region ORDER BY repeat_rate_pct DESC;",
+    "sql_sqlite": "WITH user_stats AS (SELECT u.region, o.user_id, COUNT(DISTINCT CASE WHEN o.order_status IN ('paid','completed','refunded') THEN o.order_id END) AS valid_cnt, SUM(CASE WHEN o.order_status = 'refunded' THEN 1 ELSE 0 END) AS refund_cnt FROM fact_orders o JOIN dim_users u ON o.user_id = u.user_id WHERE o.order_status IN ('paid','completed','refunded') GROUP BY u.region, o.user_id) SELECT region, COUNT(DISTINCT user_id) AS paid_users, ROUND(SUM(CASE WHEN valid_cnt >= 2 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(DISTINCT user_id), 0), 2) AS repeat_rate_pct, ROUND(SUM(refund_cnt) * 100.0 / NULLIF(SUM(valid_cnt), 0), 2) AS refund_rate_pct FROM user_stats GROUP BY region ORDER BY repeat_rate_pct DESC;",
+    "explanation": "先按 region + user_id 聚合每个用户的有效单数，再统计 >=2 笔用户的比例作为复购率。"
+  },
+  {
+    "id": "FS007",
+    "question": "统计2026年各月GMV及其月环比增长率(MoM)",
+    "tables": ["fact_orders"],
+    "sql_mysql": "WITH monthly AS (SELECT DATE_FORMAT(order_date, '%Y-%m') AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') AND order_date >= '2026-01-01' AND order_date < '2027-01-01' GROUP BY ym) SELECT ym, gmv, LAG(gmv) OVER (ORDER BY ym) AS prev_gmv, ROUND((gmv - LAG(gmv) OVER (ORDER BY ym)) * 100.0 / NULLIF(LAG(gmv) OVER (ORDER BY ym), 0), 2) AS mom_growth_pct FROM monthly ORDER BY ym;",
+    "sql_sqlite": "WITH monthly AS (SELECT strftime('%Y-%m', order_date) AS ym, ROUND(SUM(pay_amount), 2) AS gmv FROM fact_orders WHERE order_status IN ('paid','completed','refunded') AND order_date >= '2026-01-01' AND order_date < '2027-01-01' GROUP BY ym) SELECT ym, gmv, LAG(gmv) OVER (ORDER BY ym) AS prev_gmv, ROUND((gmv - LAG(gmv) OVER (ORDER BY ym)) * 100.0 / NULLIF(LAG(gmv) OVER (ORDER BY ym), 0), 2) AS mom_growth_pct FROM monthly ORDER BY ym;",
+    "explanation": "利用 LAG 窗口函数计算环比增长率，并用 NULLIF 防除零。"
+  },
+  {
+    "id": "FS008",
+    "question": "列出目前平台上所有A/B实验的基本信息以及各组实际分流人数",
+    "tables": ["ab_experiments", "ab_assignments"],
+    "sql_mysql": "SELECT e.exp_id, e.exp_name, e.primary_metric, e.status, SUM(CASE WHEN a.group_name = 'control' THEN 1 ELSE 0 END) AS control_users, SUM(CASE WHEN a.group_name = 'treatment' THEN 1 ELSE 0 END) AS treatment_users FROM ab_experiments e LEFT JOIN ab_assignments a ON e.exp_id = a.exp_id GROUP BY e.exp_id, e.exp_name, e.primary_metric, e.status ORDER BY e.exp_id;",
+    "sql_sqlite": "SELECT e.exp_id, e.exp_name, e.primary_metric, e.status, SUM(CASE WHEN a.group_name = 'control' THEN 1 ELSE 0 END) AS control_users, SUM(CASE WHEN a.group_name = 'treatment' THEN 1 ELSE 0 END) AS treatment_users FROM ab_experiments e LEFT JOIN ab_assignments a ON e.exp_id = a.exp_id GROUP BY e.exp_id, e.exp_name, e.primary_metric, e.status ORDER BY e.exp_id;",
+    "explanation": "查询实验列表及实际入组人数，若需判断分流是否 SRM 异常或指标是否显著则应走 AB 统计工具。"
+  }
+]

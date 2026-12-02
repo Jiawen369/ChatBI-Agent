@@ -1,0 +1,164 @@
+[
+  {
+    "id": "M001",
+    "metric_name": "GMV（成交总额 / 支付交易额）",
+    "aliases": ["GMV", "成交总额", "交易额", "支付金额", "销售额"],
+    "definition": "用户在平台完成支付的订单总金额（含后续退款订单，但严格剔除未支付的取消订单 cancelled）。",
+    "formula": "SUM(pay_amount) WHERE order_status IN ('paid', 'completed', 'refunded')",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "严禁直接 SUM(gross_amount) 或把 cancelled 状态订单计入 GMV！"
+  },
+  {
+    "id": "M002",
+    "metric_name": "净营收（Net Revenue / 净销售额）",
+    "aliases": ["净营收", "净销售额", "实际收入", "Net Revenue", "净成交额"],
+    "definition": "剔除取消订单（cancelled）与退款订单（refunded）后，平台最终确认收入的实付金额。",
+    "formula": "SUM(pay_amount) WHERE order_status IN ('paid', 'completed')",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "净营收必须同时排除 cancelled 和 refunded，口径比 GMV 更严格。"
+  },
+  {
+    "id": "M003",
+    "metric_name": "有效订单量",
+    "aliases": ["有效订单数", "支付订单量", "成交单量", "订单量"],
+    "definition": "已完成支付且未取消的订单笔数（包含已支付、已完成和已退款的支付单；若问“净订单量”则需剔除 refunded）。",
+    "formula": "COUNT(DISTINCT order_id) WHERE order_status IN ('paid', 'completed', 'refunded')",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "计算订单量时默认需剔除 cancelled 状态。"
+  },
+  {
+    "id": "M004",
+    "metric_name": "退款率（Refund Rate）",
+    "aliases": ["退款率", "退单率", "售后退款占比"],
+    "definition": "退款订单笔数占所有已支付订单（paid + completed + refunded）笔数的比例；若明确问“金额退款率”，则按 pay_amount 占比计算。",
+    "formula": "SUM(CASE WHEN order_status = 'refunded' THEN 1 ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN order_status IN ('paid', 'completed', 'refunded') THEN 1 ELSE 0 END), 0)",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "分母严禁包含未支付的 cancelled 订单。"
+  },
+  {
+    "id": "M005",
+    "metric_name": "取消率（Cancellation Rate）",
+    "aliases": ["取消率", "未支付取消率", "弃单率"],
+    "definition": "未支付取消订单数占全部创建订单总数的比例。",
+    "formula": "SUM(CASE WHEN order_status = 'cancelled' THEN 1 ELSE 0 END) * 1.0 / COUNT(*)",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "分母是全部订单（含 cancelled）。"
+  },
+  {
+    "id": "M006",
+    "metric_name": "客单价（AOV / 笔单价）",
+    "aliases": ["客单价", "AOV", "平均订单金额", "笔单价"],
+    "definition": "有效支付订单的平均实付金额，即 GMV 除以有效订单量。若明确问“人均消费额（ARPU / ARPPU）”，则分母为去重下单用户数 COUNT(DISTINCT user_id)。",
+    "formula": "SUM(pay_amount) / NULLIF(COUNT(DISTINCT order_id), 0) WHERE order_status IN ('paid', 'completed', 'refunded')",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "区分笔单价（分母为订单数）与人均消费 ARPPU（分母为去重付费用户数）。"
+  },
+  {
+    "id": "M007",
+    "metric_name": "毛利与毛利率（Gross Profit & Margin）",
+    "aliases": ["毛利", "毛利率", "利润率", "商品毛利"],
+    "definition": "基于净成交订单（paid, completed），商品明细销售额减去商品进货成本（quantity * unit_cost）即为毛利；毛利率为毛利除以明细销售额。",
+    "formula": "SUM(oi.line_amount - oi.quantity * oi.unit_cost) / NULLIF(SUM(oi.line_amount), 0) WHERE o.order_status IN ('paid', 'completed')",
+    "tables": ["fact_orders", "fact_order_items"],
+    "pitfall_warning": "必须关联 fact_orders 过滤掉 cancelled 和 refunded 订单！"
+  },
+  {
+    "id": "M008",
+    "metric_name": "折扣率 / 补贴率（Discount Rate）",
+    "aliases": ["折扣率", "补贴率", "优惠力度", "券抵扣率"],
+    "definition": "有效支付订单中优惠抵扣总额（discount_amount）占订单标价总额（gross_amount）的比例。",
+    "formula": "SUM(discount_amount) / NULLIF(SUM(gross_amount), 0) WHERE order_status IN ('paid', 'completed', 'refunded')",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "分母是标价总额 gross_amount 而非实付 pay_amount。"
+  },
+  {
+    "id": "M009",
+    "metric_name": "营销活动 ROI（Campaign ROI）",
+    "aliases": ["活动ROI", "营销ROI", "大促ROI", "投入产出比"],
+    "definition": "营销活动带来的净营收（或 GMV）除以活动投入预算（dim_campaigns.budget），或按优惠补贴成本计算核销杠杆（净营收 / 总折扣成本）。默认按“活动净营收 / 活动预算 budget”计算。",
+    "formula": "SUM(CASE WHEN o.order_status IN ('paid', 'completed') THEN o.pay_amount ELSE 0 END) / NULLIF(MAX(c.budget), 0)",
+    "tables": ["dim_campaigns", "fact_orders"],
+    "pitfall_warning": "JOIN 聚合时 dim_campaigns.budget 会因多条订单重复展开，严禁直接 SUM(c.budget)，必须使用 MAX(c.budget) 或先按 campaign_id 聚合订单再关联！"
+  },
+  {
+    "id": "M010",
+    "metric_name": "付费用户复购率（Repeat Purchase Rate）",
+    "aliases": ["复购率", "二次购买率", "回头客比例"],
+    "definition": "统计周期内，有效支付订单数 >= 2 次的去重用户数占该周期内所有付费用户数的比例。",
+    "formula": "COUNT(CASE WHEN order_cnt >= 2 THEN user_id END) * 1.0 / NULLIF(COUNT(user_id), 0)",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "必须先按 user_id 分组统计有效订单数（排除 cancelled），再在外层计算 >=2 笔用户的占比。"
+  },
+  {
+    "id": "M011",
+    "metric_name": "全链路转化漏斗（Conversion Funnel）",
+    "aliases": ["转化漏斗", "点击率", "加购率", "支付转化率", "漏斗流失"],
+    "definition": "基于 fact_user_events 行为埋点，按去重用户数统计 view（曝光）-> click（点击）-> add_to_cart（加购）-> checkout（结算）-> pay（支付）各环节人数及相邻步骤转化率。",
+    "formula": "COUNT(DISTINCT CASE WHEN event_type = '...' THEN user_id END)",
+    "tables": ["fact_user_events"],
+    "pitfall_warning": "漏斗计算默认以去重用户数（UV）为准，而非事件次数（PV）。"
+  },
+  {
+    "id": "M012",
+    "metric_name": "新客与老客定义（New vs Returning Users）",
+    "aliases": ["新客", "老客", "新用户占比", "首单用户"],
+    "definition": "在统计当月注册并下单的用户为新客（strftime/DATE_FORMAT(register_date) = 下单月），或者注册日期距下单日期 <= 30 天内；其余为老客。",
+    "formula": "u.register_date >= DATE_SUB(o.order_date, INTERVAL 30 DAY)（SQLite 用 julianday 差值 <= 30）",
+    "tables": ["dim_users", "fact_orders"],
+    "pitfall_warning": "需关联 dim_users 表的 register_date 字段进行判断。"
+  },
+  {
+    "id": "M013",
+    "metric_name": "活跃用户数（DAU / MAU）",
+    "aliases": ["DAU", "MAU", "日活", "月活", "活跃用户"],
+    "definition": "在单日（DAU）或单月（MAU）内至少产生过任意一条行为埋点（fact_user_events）的去重用户数。",
+    "formula": "COUNT(DISTINCT user_id) FROM fact_user_events GROUP BY event_date",
+    "tables": ["fact_user_events"],
+    "pitfall_warning": "活跃口径看行为埋点表 fact_user_events，而不是订单表。"
+  },
+  {
+    "id": "M014",
+    "metric_name": "环比增长率（MoM / WoW）",
+    "aliases": ["环比", "月环比", "MoM", "环比增速"],
+    "definition": "本期指标值减去上期指标值，再除以上期指标值。使用窗口函数 LAG() 实现。",
+    "formula": "(curr_val - LAG(curr_val) OVER (ORDER BY period)) / NULLIF(LAG(curr_val) OVER (ORDER BY period), 0)",
+    "tables": ["fact_orders"],
+    "pitfall_warning": "使用 NULLIF 防止分母为 0 报错。"
+  },
+  {
+    "id": "M015",
+    "metric_name": "品类销售结构与 Top-N 排行",
+    "aliases": ["品类占比", "热销品类", "Top商品", "品牌排行"],
+    "definition": "关联 fact_order_items、dim_products 与 fact_orders，按一级类目（category_l1）、二级类目或品牌聚合净销售额（排除 cancelled/refunded）或 GMV。",
+    "formula": "SUM(oi.line_amount) FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id",
+    "tables": ["fact_orders", "fact_order_items", "dim_products"],
+    "pitfall_warning": "订单明细金额是 line_amount，且务必关联 fact_orders 过滤订单状态。"
+  },
+  {
+    "id": "M016",
+    "metric_name": "渠道获客质量与 LTV",
+    "aliases": ["渠道质量", "获客渠道", "渠道LTV", "渠道转化"],
+    "definition": "按 dim_users.channel 维度统计各渠道注册用户数、付费转化率（有有效支付单的用户占比）以及人均历史累计净营收（LTV）。",
+    "formula": "LEFT JOIN fact_orders 后按 u.channel 分组聚合",
+    "tables": ["dim_users", "fact_orders"],
+    "pitfall_warning": "必须以 dim_users 为主表 LEFT JOIN fact_orders，才能正确统计未下单用户，避免高估渠道转化率！"
+  },
+  {
+    "id": "M017",
+    "metric_name": "高价值会员（VIP）贡献度",
+    "aliases": ["会员贡献", "VIP占比", "高价值用户", "分层消费"],
+    "definition": "按 dim_users.vip_level（Normal / Silver / Gold / Platinum）统计各等级用户人数占比与净营收贡献占比。",
+    "formula": "按 u.vip_level 分组聚合用户数与 SUM(o.pay_amount)",
+    "tables": ["dim_users", "fact_orders"],
+    "pitfall_warning": "涉及总占比时建议使用窗口函数 SUM(val) OVER () 计算。"
+  },
+  {
+    "id": "M018",
+    "metric_name": "A/B 实验全链路统计诊断与 SRM 门禁",
+    "aliases": ["AB实验", "A/B测试", "实验效果", "显著性检验", "SRM", "分流异常", "假设检验", "实验诊断"],
+    "definition": "针对 ab_experiments 中的在线实验（如 EXP_2026_01 ~ EXP_2026_04），严禁仅用 SQL 计算均值差直接下结论！必须路由至确定性统计引擎工具，依次执行：1）SRM 卡方拟合优度检验（p < 0.01 直接熔断拦截）；2）正态性检验与 Levene 方差齐性检验；3）自适应假设检验（Student's t / Welch's t / Mann-Whitney U）；4）Bootstrap 置信区间与 Cohen's d 效应量评估。",
+    "formula": "路由调用 run_ab_experiment_diagnostic(exp_id)",
+    "tables": ["ab_experiments", "ab_assignments", "ab_user_metrics"],
+    "pitfall_warning": "凡涉及实验效果显著性、实验能不能上线、分流是否异常的问题，必须触发 AB_DIAGNOSTIC 路径而非简单 SQL 均值比较！"
+  }
+]

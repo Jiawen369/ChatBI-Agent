@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatBI-Agent · 企业级智能数据分析与 A/B 诊断工作台</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg-sidebar: #0F172A;
+      --bg-main: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --primary: #2563EB;
+      --primary-hover: #1D4ED8;
+      --text-main: #1E293B;
+      --text-muted: #64748B;
+      --border: #E2E8F0;
+      --success: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg-main);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+    /* 左侧控制台 */
+    .sidebar {
+      width: 300px;
+      background: var(--bg-sidebar);
+      color: #E2E8F0;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 16px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #1E293B;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #3B82F6, #06B6D4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #FFF;
+      font-size: 15px;
+    }
+    .brand h1 { font-size: 16px; font-weight: 700; color: #F8FAFC; }
+    .brand p { font-size: 11px; color: #94A3B8; margin-top: 2px; }
+
+    .panel-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #94A3B8;
+      margin: 14px 0 8px;
+      font-weight: 600;
+    }
+    .status-box {
+      background: #1E293B;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge {
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-ok { background: rgba(16, 185, 129, 0.18); color: #34D399; }
+    .badge-warn { background: rgba(245, 158, 11, 0.18); color: #FBBF24; }
+    .badge-info { background: rgba(59, 130, 246, 0.22); color: #93C5FD; }
+
+    .prompt-btn {
+      width: 100%;
+      text-align: left;
+      background: #1E293B;
+      color: #E2E8F0;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      padding: 8px 10px;
+      margin-bottom: 7px;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .prompt-btn:hover {
+      background: #273549;
+      border-color: #3B82F6;
+    }
+    .prompt-tag {
+      display: inline-block;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      margin-right: 5px;
+      font-weight: 600;
+    }
+    .tag-sql { background: #1D4ED8; color: #DBEAFE; }
+    .tag-ab { background: #7C3AED; color: #EDE9FE; }
+    .tag-multi { background: #047857; color: #D1FAE5; }
+
+    .session-controls {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid #1E293B;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .btn-outline {
+      background: transparent;
+      color: #CBD5E1;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 7px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-outline:hover { background: #1E293B; color: #FFF; }
+
+    /* 主交互区 */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-width: 0;
+    }
+    .topbar {
+      height: 54px;
+      background: #FFF;
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .topbar-left { font-size: 14px; font-weight: 600; color: var(--text-main); }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .toggle-label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .chat-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .msg {
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .msg-user {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .msg-user .bubble {
+      background: var(--primary);
+      color: #FFF;
+      padding: 10px 16px;
+      border-radius: 14px 14px 2px 14px;
+      font-size: 14px;
+      max-width: 75%;
+      line-height: 1.5;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.2);
+    }
+    .msg-bot .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+    }
+
+    /* 思维链轨迹步骤 */
+    .trace-box {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    .trace-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 3px 0;
+      color: #334155;
+    }
+    .trace-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+    .dot-running { background: #F59E0B; animation: pulse 1s infinite; }
+    .dot-done { background: #10B981; }
+    .dot-error { background: #EF4444; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .sql-block {
+      background: #0F172A;
+      color: #E2E8F0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-family: Consolas, "Fira Code", monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      margin: 10px 0;
+      white-space: pre-wrap;
+    }
+    .chart-box {
+      width: 100%;
+      height: 330px;
+      margin: 12px 0;
+      border: 1px solid #F1F5F9;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .table-wrap {
+      max-height: 240px;
+      overflow: auto;
+      margin: 10px 0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #F1F5F9;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      background: #F1F5F9;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    .answer-md {
+      font-size: 14px;
+      line-height: 1.7;
+      color: #1E293B;
+      margin-top: 10px;
+    }
+    .answer-md h1, .answer-md h2, .answer-md h3 {
+      margin: 12px 0 6px;
+      font-size: 15px;
+      color: #0F172A;
+    }
+    .answer-md ul, .answer-md ol { padding-left: 20px; margin: 6px 0; }
+    .answer-md p { margin: 6px 0; }
+    .answer-md code {
+      background: #F1F5F9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+    }
+    .meta-footer {
+      margin-top: 12px;
+      padding-top: 8px;
+      border-top: 1px dashed #E2E8F0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* 底部输入框 */
+    .input-area {
+      background: #FFF;
+      border-top: 1px solid var(--border);
+      padding: 14px 28px;
+    }
+    .input-wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      gap: 10px;
+    }
+    .input-wrap input {
+      flex: 1;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 14px;
+      outline: none;
+    }
+    .input-wrap input:focus { border-color: var(--primary); }
+    .btn-send {
+      background: var(--primary);
+      color: #FFF;
+      border: none;
+      border-radius: 10px;
+      padding: 0 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-send:hover { background: var(--primary-hover); }
+    .btn-send:disabled { background: #94A3B8; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <!-- 左侧控制台 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">BI</div>
+      <div>
+        <h1>ChatBI-Agent</h1>
+        <p>Text-to-SQL · RAG · A/B 统计诊断</p>
+      </div>
+    </div>
+
+    <div class="panel-title">系统实时可观测状态</div>
+    <div class="status-box" id="statusBox">正在连接后端引擎...</div>
+
+    <div class="panel-title">企业级演示用例（点击一键提问）</div>
+    <button class="prompt-btn" onclick="askSample('统计2026年每个月的GMV、净营收和月环比增长率')">
+      <span class="prompt-tag tag-sql">口径+趋势</span>2026年各月 GMV、净营收与月环比
+    </button>
+    <button class="prompt-btn" onclick="askSample('各一级品类的净销售额、毛利和毛利率分别是多少？按毛利降序排列')">
+      <span class="prompt-tag tag-sql">多表JOIN</span>各一级品类净销售额与毛利率排行
+    </button>
+    <button class="prompt-btn" onclick="askSample('分析各获客渠道的注册人数、付费转化率、退款率和人均净营收LTV')">
+      <span class="prompt-tag tag-sql">渠道归因</span>各获客渠道转化率、退款率与 LTV
+    </button>
+    <button class="prompt-btn" onclick="askSample('计算各营销活动的净营收、预算和活动ROI')">
+      <span class="prompt-tag tag-sql">防重聚合</span>各营销活动预算与 ROI 评估
+    </button>
+    <button class="prompt-btn" onclick="askSample('新客首单满减弹窗改版实验（EXP_2026_02）效果怎么样，可以全量上线吗？')">
+      <span class="prompt-tag tag-ab">SRM熔断</span>诊断 EXP_2026_02（触发 SRM 分流拦截）
+    </button>
+    <button class="prompt-btn" onclick="askSample('帮我深度评估首页推荐排序算法V2实验（EXP_2026_01）是否显著提升')">
+      <span class="prompt-tag tag-ab">非参检验</span>诊断 EXP_2026_01（长尾偏态+Bootstrap）
+    </button>
+    <button class="prompt-btn" onclick="askSample('只看华东区再帮我重新算一下')">
+      <span class="prompt-tag tag-multi">多轮追问</span>指代消解：只看华东区再重算
+    </button>
+
+    <div class="session-controls">
+      <div style="font-size:11px; color:#94A3B8;">会话 ID: <span id="sessionLabel"></span></div>
+      <button class="btn-outline" onclick="resetSession()">🗑 清空当前多轮会话（新建 Session）</button>
+      <button class="btn-outline" onclick="loadSystemStatus()">🔄 刷新 Redis 缓存命中率</button>
+    </div>
+  </aside>
+
+  <!-- 右侧对话主工作台 -->
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">企业级数据洞察与在线实验智能分析台（SSE 实时流式推送）</div>
+      <div class="topbar-right">
+        <label class="toggle-label">
+          <input type="checkbox" id="useCacheToggle" checked />
+          启用 Redis 查询缓存
+        </label>
+        <a href="/docs" target="_blank" style="color:#2563EB;text-decoration:none;font-weight:600;">Swagger API 文档 ↗</a>
+      </div>
+    </header>
+
+    <section class="chat-container" id="chatBox">
+      <div class="msg msg-bot">
+        <div class="card">
+          <div class="answer-md">
+            <strong>欢迎使用 ChatBI-Agent！</strong><br />
+            本系统基于 <code>LangGraph 有环状态机</code> + <code>BM25/向量混合 Schema RAG</code> + <code>sqlglot AST 安全护栏</code> + <code>FastAPI 异步 SSE</code> + <code>Redis 会话记忆/缓存</code> + <code>确定性 SciPy A/B 统计引擎</code> 构建。<br />
+            请点击左侧任意企业级业务案例，或直接输入自然语言问题（支持多轮连续追问）。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="input-area">
+      <div class="input-wrap">
+        <input id="queryInput" type="text" placeholder="输入业务分析或 A/B 实验诊断问题，例如：统计各渠道的退款率和 LTV..." onkeydown="if(event.key==='Enter') sendQuery()" />
+        <button class="btn-send" id="sendBtn" onclick="sendQuery()">发送分析</button>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    let sessionId = "sess_" + Math.random().toString(36).slice(2, 10);
+    document.getElementById("sessionLabel").textContent = sessionId;
+
+    async function loadSystemStatus() {
+      try {
+        const res = await fetch("/api/system/status");
+        const data = await res.json();
+        const llmBadge = data.llm_configured
+          ? `<span class="badge badge-ok">${data.llm_model}</span>`
+          : `<span class="badge badge-warn">未配置 Key</span>`;
+        const redisBadge = data.redis.redis_connected
+          ? `<span class="badge badge-ok">已连接</span>`
+          : `<span class="badge badge-warn">内存降级</span>`;
+        document.getElementById("statusBox").innerHTML = `
+          <div class="status-row"><span>LLM 引擎</span>${llmBadge}</div>
+          <div class="status-row"><span>关系数仓</span><span class="badge badge-info">${data.db_dialect.toUpperCase()} (${data.table_count}表)</span></div>
+          <div class="status-row"><span>RAG 检索引擎</span><span class="badge badge-info">${data.rag_encoder_mode} (${data.metric_glossary_count}口径)</span></div>
+          <div class="status-row"><span>Redis 状态</span>${redisBadge}</div>
+          <div class="status-row"><span>缓存命中率</span><span style="color:#38BDF8;font-weight:700;">${data.redis.cache_hit_rate_pct}% (${data.redis.cache_hits}/${data.redis.cache_hits + data.redis.cache_misses})</span></div>
+        `;
+      } catch (e) {
+        document.getElementById("statusBox").textContent = "无法连接后端状态接口";
+      }
+    }
+
+    async function resetSession() {
+      await fetch(`/api/session/${sessionId}`, { method: "DELETE" });
+      sessionId = "sess_" + Math.random().toString(36).slice(2, 10);
+      document.getElementById("sessionLabel").textContent = sessionId;
+      document.getElementById("chatBox").innerHTML = `
+        <div class="msg msg-bot"><div class="card"><div class="answer-md">✅ 已开启全新会话（<code>${sessionId}</code>），Redis 历史记忆已重置。</div></div></div>
+      `;
+    }
+
+    function askSample(text) {
+      document.getElementById("queryInput").value = text;
+      sendQuery();
+    }
+
+    function renderTableHtml(res) {
+      if (!res || !res.rows || res.rows.length === 0) return "";
+      const cols = res.columns;
+      const head = cols.map(c => `<th>${c}</th>`).join("");
+      const body = res.rows.slice(0, 20).map(r =>
+        "<tr>" + cols.map(c => `<td>${r[c] ?? ""}</td>`).join("") + "</tr>"
+      ).join("");
+      return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    }
+
+    async function sendQuery() {
+      const input = document.getElementById("queryInput");
+      const btn = document.getElementById("sendBtn");
+      const query = input.value.trim();
+      if (!query) return;
+
+      const chatBox = document.getElementById("chatBox");
+      const useCache = document.getElementById("useCacheToggle").checked;
+
+      // 添加用户气泡
+      const userDiv = document.createElement("div");
+      userDiv.className = "msg msg-user";
+      userDiv.innerHTML = `<div class="bubble"></div>`;
+      userDiv.querySelector(".bubble").textContent = query;
+      chatBox.appendChild(userDiv);
+
+      // 添加助手流式卡片
+      const botDiv = document.createElement("div");
+      botDiv.className = "msg msg-bot";
+      const chartId = "chart_" + Date.now();
+      botDiv.innerHTML = `
+        <div class="card">
+          <div class="trace-box"></div>
+          <div class="sql-area"></div>
+          <div class="chart-area"></div>
+          <div class="table-area"></div>
+          <div class="answer-md"></div>
+          <div class="meta-footer" style="display:none;"></div>
+        </div>
+      `;
+      chatBox.appendChild(botDiv);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      const traceBox = botDiv.querySelector(".trace-box");
+      const sqlArea = botDiv.querySelector(".sql-area");
+      const chartArea = botDiv.querySelector(".chart-area");
+      const tableArea = botDiv.querySelector(".table-area");
+      const answerEl = botDiv.querySelector(".answer-md");
+      const footerEl = botDiv.querySelector(".meta-footer");
+
+      input.value = "";
+      btn.disabled = true;
+      let mdBuffer = "";
+
+      function addTrace(status, text) {
+        const item = document.createElement("div");
+        item.className = "trace-item";
+        const dotCls = status === "done" ? "dot-done" : (status === "error" ? "dot-error" : "dot-running");
+        item.innerHTML = `<span class="trace-dot ${dotCls}"></span><span>${text}</span>`;
+        traceBox.appendChild(item);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      try {
+        const resp = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, query, use_cache: useCache })
+        });
+        if (!resp.ok) {
+          const errJson = await resp.json().catch(() => ({}));
+          throw new Error(errJson.detail || `HTTP ${resp.status}`);
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let currentEvent = "message";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const raw = line.slice(5).trim();
+              if (!raw) continue;
+              const payload = JSON.parse(raw);
+
+              if (currentEvent === "step") {
+                if (payload.stage === "cache") {
+                  addTrace("done", `${payload.message} (${payload.elapsed_ms}ms)`);
+                } else if (payload.status === "running") {
+                  addTrace("running", payload.message);
+                } else if (payload.status === "done") {
+                  if (payload.stage === "intent") {
+                    addTrace("done", `[路由完成 ${payload.elapsed_ms}ms] 路由=${payload.route} | 独立问句: ${payload.standalone_query}`);
+                  } else if (payload.stage === "rag") {
+                    addTrace("done", `[混合 RAG ${payload.elapsed_ms}ms] 召回表: ${payload.tables.join(", ")} | 口径数: ${payload.metrics.length}`);
+                  } else if (payload.stage === "sql_gen") {
+                    addTrace("done", `[SQL 生成 #${payload.attempt} ${payload.elapsed_ms}ms] 图表推荐=${payload.chart_type}`);
+                  } else if (payload.stage === "sql_exec") {
+                    addTrace("done", `[AST 护栏与执行 ${payload.elapsed_ms}ms] 返回 ${payload.row_count} 行`);
+                  } else if (payload.stage === "ab_tool") {
+                    addTrace("done", `[确定性 A/B 诊断 ${payload.elapsed_ms}ms] ${payload.decision}`);
+                  }
+                } else if (payload.status === "error") {
+                  addTrace("error", `[第 ${payload.attempt} 次执行拦截/失败，触发 Reflexion 自修复] ${payload.error}`);
+                }
+              } else if (currentEvent === "sql_result") {
+                sqlArea.innerHTML = `<div class="sql-block">${payload.sql}</div>`;
+                tableArea.innerHTML = renderTableHtml(payload.result);
+                if (payload.chart_spec) {
+                  chartArea.innerHTML = `<div class="chart-box" id="${chartId}"></div>`;
+                  const chart = echarts.init(document.getElementById(chartId));
+                  chart.setOption(payload.chart_spec);
+                }
+              } else if (currentEvent === "ab_result") {
+                if (payload.chart_spec) {
+                  chartArea.innerHTML = `<div class="chart-box" id="${chartId}"></div>`;
+                  const chart = echarts.init(document.getElementById(chartId));
+                  chart.setOption(payload.chart_spec);
+                }
+              } else if (currentEvent === "token") {
+                mdBuffer += payload.content;
+                answerEl.innerHTML = marked.parse(mdBuffer);
+                chatBox.scrollTop = chatBox.scrollHeight;
+              } else if (currentEvent === "done") {
+                footerEl.style.display = "flex";
+                const u = payload.usage || {};
+                const cacheTag = payload.cache_hit ? "⚡ Redis 缓存命中" : `🤖 LLM 调用 ${u.llm_calls || 0} 次`;
+                footerEl.innerHTML = `
+                  <span>${cacheTag}</span>
+                  <span>⏱ 总耗时: <strong>${payload.total_elapsed_ms} ms</strong></span>
+                  <span>🪙 Tokens: <strong>${u.total_tokens || 0}</strong></span>
+                  <span>🔁 SQL 自修复重试: <strong>${payload.retry_count || 0} 次</strong></span>
+                `;
+                loadSystemStatus();
+              } else if (currentEvent === "error") {
+                addTrace("error", `执行异常: ${payload.message}`);
+                answerEl.innerHTML = `<span style="color:#EF4444;">❌ ${payload.message}</span>`;
+              }
+            }
+          }
+        }
+      } catch (err) {
+        addTrace("error", err.message);
+        answerEl.innerHTML = `<span style="color:#EF4444;">❌ 请求失败：${err.message}</span>`;
+      } finally {
+        btn.disabled = false;
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+    }
+
+    loadSystemStatus();
+  </script>
+</body>
+</html>
